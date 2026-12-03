@@ -8,6 +8,7 @@ const atsakymasRoutes = require('./routes/atsakymasRoutes');
 const authRoutes = require('./routes/authRoutes');
 const { assertTokenConfiguration } = require('./utils/token');
 const initializeDatabase = require('./config/initializeDatabase');
+const swaggerSpec = require('./swagger');
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 const swaggerUi = require('swagger-ui-express');
@@ -38,12 +39,29 @@ app.get('/api-spec.yaml', (req, res, next) => {
         if (error) next(error);
     });
 });
+app.get('/api-spec.json', (req, res) => {
+    const specification = JSON.parse(JSON.stringify(swaggerSpec));
+    const baseUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`;
+    const server = {
+        url: baseUrl,
+        description: process.env.RENDER_EXTERNAL_URL
+            ? 'Publikuotas Render serveris'
+            : 'Lokalus serveris'
+    };
+
+    specification.servers = [
+        server,
+        ...specification.servers.filter((existing) => existing.url !== baseUrl)
+    ];
+
+    return res.json(specification);
+});
 app.use(
     '/api-docs',
     swaggerUi.serve,
     swaggerUi.setup(undefined, {
         swaggerOptions: {
-            url: '/api-spec.yaml'
+            url: '/api-spec.json'
         }
     })
 );

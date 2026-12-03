@@ -223,11 +223,17 @@ codes are retained.
 
 The complete OpenAPI 3.0 specification is available in
 [`api-spec.yaml`](api-spec.yaml). Swagger UI reads this same file, so the
-interactive documentation and report specification stay in sync.
+interactive documentation and report specification stay in sync. The JSON
+endpoint is parsed from that YAML file; its first server is selected for the
+current local or Render environment, so Swagger UI's **Try it out** targets
+the active API server.
 
 - Local Swagger UI: [http://localhost:3000/api-docs](http://localhost:3000/api-docs)
+- Local OpenAPI YAML: [http://localhost:3000/api-spec.yaml](http://localhost:3000/api-spec.yaml)
+- Local OpenAPI JSON: [http://localhost:3000/api-spec.json](http://localhost:3000/api-spec.json)
 - Published Swagger UI: [https://tyrimas-api.onrender.com/api-docs](https://tyrimas-api.onrender.com/api-docs)
 - Published OpenAPI YAML: [https://tyrimas-api.onrender.com/api-spec.yaml](https://tyrimas-api.onrender.com/api-spec.yaml)
+- Published OpenAPI JSON: [https://tyrimas-api.onrender.com/api-spec.json](https://tyrimas-api.onrender.com/api-spec.json)
 
 Protected operations use Swagger's **Authorize** button with the access JWT;
 Swagger UI adds the `Bearer` prefix.
