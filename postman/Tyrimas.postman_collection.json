@@ -1,0 +1,949 @@
+{
+  "info": {
+    "_postman_id": "d63873e2-fc6e-4e8d-a429-35d99cebd9b1",
+    "name": "Tyrimas REST API",
+    "description": "Pirmo REST API laboratorinio CRUD ir JWT autentifikacijos/autorizacijos scenarijai.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "expiredAccessToken", "value": "" },
+    { "key": "rotationOldRefreshToken", "value": "" },
+    { "key": "registrationEmail", "value": "" },
+    { "key": "authSurveyA", "value": "" },
+    { "key": "authSurveyB", "value": "" },
+    { "key": "authQuestionB", "value": "" },
+    { "key": "authAnswerId", "value": "" },
+    { "key": "apklausaId", "value": "" },
+    { "key": "otherApklausaId", "value": "" },
+    { "key": "klausimasId", "value": "" },
+    { "key": "atsakymasId", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{accessToken}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth ir autorizacija",
+      "description": "Paleiskite šį aplanką eilės tvarka. Demo paskyros yra aprašytos README. Paskutinį kartą prisijungia creator1, kad toliau veiktų CRUD kolekcija.",
+      "item": [
+        {
+          "name": "POST register respondent",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('registrationEmail', 'postman-' + Date.now() + '@example.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Registracija grąžina 201 ir negrąžina hash', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.user).to.have.property('role', 'respondent');",
+                  "  pm.expect(body.user).to.not.have.property('slaptazodzio_hash');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vardas\": \"Postman Respondentas\",\n  \"email\": \"{{registrationEmail}}\",\n  \"password\": \"PostmanDemo123!\",\n  \"role\": \"respondent\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "POST register duplicate email",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vardas\": \"Postman Respondentas\",\n  \"email\": \"{{registrationEmail}}\",\n  \"password\": \"PostmanDemo123!\",\n  \"role\": \"respondent\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/register",
+            "description": "Tikėtinas atsakymas: 409."
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Pasikartojantis el. paštas grąžina 409', function () { pm.response.to.have.status(409); });"
+          ] } }]
+        },
+        {
+          "name": "POST register admin rejected",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vardas\": \"Bad Admin\",\n  \"email\": \"bad-admin@example.com\",\n  \"password\": \"PostmanDemo123!\",\n  \"role\": \"admin\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Admin rolė registracijoje atmetama', function () { pm.response.to.have.status(422); });"
+          ] } }]
+        },
+        {
+          "name": "POST protected without token",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"No token\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Be access token grąžinamas 401', function () { pm.response.to.have.status(401); });"
+          ] } }]
+        },
+        {
+          "name": "POST protected malformed token",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "not-a-jwt", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"Bad token\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Sugadintas access token grąžina 401', function () { pm.response.to.have.status(401); });"
+          ] } }]
+        },
+        {
+          "name": "POST login wrong password",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"respondent1@example.com\",\n  \"password\": \"WrongPassword123!\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Blogas slaptažodis grąžina 401', function () { pm.response.to.have.status(401); });"
+          ] } }]
+        },
+        {
+          "name": "POST login respondent1",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"respondent1@example.com\",\n  \"password\": \"RespondentDemo123!\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Respondent prisijungia ir tokenai išsaugomi', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.user.role).to.eql('respondent');",
+            "  pm.expect(body.user).to.not.have.property('slaptazodzio_hash');",
+            "  pm.collectionVariables.set('accessToken', body.accessToken);",
+            "  pm.collectionVariables.set('expiredAccessToken', body.accessToken);",
+            "  pm.collectionVariables.set('refreshToken', body.refreshToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST respondent cannot create survey",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"Respondent survey\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Respondent negali kurti apklausos (403)', function () { pm.response.to.have.status(403); });"
+          ] } }]
+        },
+        {
+          "name": "POST login creator1",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"creator1@example.com\",\n  \"password\": \"CreatorDemo123!\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Creator prisijungia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "  pm.collectionVariables.set('refreshToken', pm.response.json().refreshToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST survey as creator1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"Postman creator A survey\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Creator sukuria apklausą (201)', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.collectionVariables.set('authSurveyA', pm.response.json().id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST survey cannot set creator_id",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"Forged owner\",\"kurejas_id\":1}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Kliento kurejas_id atmetamas (422)', function () { pm.response.to.have.status(422); });"
+          ] } }]
+        },
+        {
+          "name": "GET auth me",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('GET me grąžina naudotoją be password hash', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().user).to.not.have.property('slaptazodzio_hash');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST login creator2",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"creator2@example.com\",\n  \"password\": \"Creator2Demo123!\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Antras kūrėjas prisijungia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST survey and question as creator2",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"Postman creator B survey\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Creator2 sukuria kitą apklausą (201)', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.collectionVariables.set('authSurveyB', pm.response.json().id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST question as creator2",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"klausimo_tekstas\":\"Ownership test question\",\n  \"a_variantas\":\"A\", \"b_variantas\":\"B\", \"c_variantas\":\"C\", \"d_variantas\":\"D\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{authSurveyB}}/klausimai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Creator2 sukuria klausimą (201)', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.collectionVariables.set('authQuestionB', pm.response.json().id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST login creator1 for ownership checks",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"creator1@example.com\",\n  \"password\": \"CreatorDemo123!\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Creator1 prisijungia nuosavybės testui', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "PUT other creator survey forbidden",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"Attempted takeover\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{authSurveyB}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Kitas creator negali redaguoti apklausos (403)', function () { pm.response.to.have.status(403); });"
+          ] } }]
+        },
+        {
+          "name": "DELETE other creator survey forbidden",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/apklausos/{{authSurveyB}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Kitas creator negali ištrinti apklausos (403)', function () { pm.response.to.have.status(403); });"
+          ] } }]
+        },
+        {
+          "name": "POST question to other creator survey forbidden",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"klausimo_tekstas\":\"X\",\"a_variantas\":\"A\",\"b_variantas\":\"B\",\"c_variantas\":\"C\",\"d_variantas\":\"D\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{authSurveyB}}/klausimai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Kitas creator negali kurti klausimo (403)', function () { pm.response.to.have.status(403); });"
+          ] } }]
+        },
+        {
+          "name": "POST login respondent1 for answer ownership",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"respondent1@example.com\",\"password\":\"RespondentDemo123!\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Respondent1 prisijungia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST answer as respondent1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pasirinktas_variantas\":2,\"naudotojas_id\":999999}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/klausimai/{{authQuestionB}}/atsakymai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Atsakymo savininkas imamas iš JWT (201)', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.expect(pm.response.json()).to.not.have.property('naudotojas_id');",
+            "  pm.collectionVariables.set('authAnswerId', pm.response.json().id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET respondent own answers",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/klausimai/{{authQuestionB}}/atsakymai" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Respondentas mato savo atsakymų sąrašą', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.response.json().data.forEach(function (answer) { pm.expect(answer).to.not.have.property('naudotojas_id'); });",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST login respondent2",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"respondent2@example.com\",\"password\":\"Respondent2Demo123!\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Respondent2 prisijungia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "PUT other respondent answer forbidden",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pasirinktas_variantas\":3}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/klausimai/{{authQuestionB}}/atsakymai/{{authAnswerId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Kitas respondentas negali redaguoti atsakymo (403)', function () { pm.response.to.have.status(403); });"
+          ] } }]
+        },
+        {
+          "name": "POST login creator2 to read answers",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"creator2@example.com\",\"password\":\"Creator2Demo123!\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Creator2 grįžta prie savo apklausos', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET creator own survey answers",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/klausimai/{{authQuestionB}}/atsakymai" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Creator mato savo apklausos atsakymus', function () { pm.response.to.have.status(200); });"
+          ] } }]
+        },
+        {
+          "name": "POST login admin",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"admin@example.com\",\"password\":\"AdminDemo123!\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Admin prisijungia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "PUT other respondent answer as admin",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pasirinktas_variantas\":4}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/klausimai/{{authQuestionB}}/atsakymai/{{authAnswerId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Admin gali atnaujinti kito naudotojo atsakymą (200)', function () { pm.response.to.have.status(200); });"
+          ] } }]
+        },
+        {
+          "name": "PUT and DELETE other creator survey as admin",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"pavadinimas\":\"Admin updated survey\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{authSurveyB}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Admin gali redaguoti kito kūrėjo apklausą (200)', function () { pm.response.to.have.status(200); });"
+          ] } }]
+        },
+        {
+          "name": "DELETE other creator survey as admin",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/apklausos/{{authSurveyB}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Admin gali ištrinti kito kūrėjo apklausą (204)', function () { pm.response.to.have.status(204); });"
+          ] } }]
+        },
+        {
+          "name": "DELETE creator1 test survey as admin",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/apklausos/{{authSurveyA}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Auth scenarijų apklausa išvalyta (204)', function () { pm.response.to.have.status(204); });"
+          ] } }]
+        },
+        {
+          "name": "POST login respondent1 for refresh",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"respondent1@example.com\",\"password\":\"RespondentDemo123!\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Refresh demonstracijai gautas tokenas', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "  pm.collectionVariables.set('expiredAccessToken', pm.response.json().accessToken);",
+            "  pm.collectionVariables.set('rotationOldRefreshToken', pm.response.json().refreshToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST refresh rotates both tokens",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"refreshToken\":\"{{rotationOldRefreshToken}}\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/refresh"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Refresh grąžina ir išsaugo naujus tokenus', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.accessToken).to.be.a('string');",
+            "  pm.expect(body.refreshToken).to.be.a('string');",
+            "  pm.expect(body.refreshToken).to.not.eql(pm.collectionVariables.get('rotationOldRefreshToken'));",
+            "  pm.collectionVariables.set('accessToken', body.accessToken);",
+            "  pm.collectionVariables.set('refreshToken', body.refreshToken);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST refresh rejects rotated token replay",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"refreshToken\":\"{{rotationOldRefreshToken}}\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/refresh"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Panaudotas refresh token atmetamas (401)', function () { pm.response.to.have.status(401); });"
+          ] } }]
+        },
+        {
+          "name": "POST logout revokes refresh token",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"refreshToken\":\"{{refreshToken}}\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/logout"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Logout grąžina 204 be turinio', function () {",
+            "  pm.response.to.have.status(204);",
+            "  pm.expect(pm.response.text()).to.eql('');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST refresh rejects logged-out token",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"refreshToken\":\"{{refreshToken}}\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/refresh"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Logout metu atšauktas tokenas atmetamas (401)', function () { pm.response.to.have.status(401); });"
+          ] } }]
+        },
+        {
+          "name": "POST login creator1 for existing CRUD collection",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"creator1@example.com\",\"password\":\"CreatorDemo123!\"}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('CRUD kolekcijai atkurtas creator tokenas', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('accessToken', pm.response.json().accessToken);",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Rankinis testas po access token galiojimo",
+      "description": "Paleiskite vieną išsaugojus respondent1 access tokeną ir palaukite daugiau nei 15 minučių. Testas turi grąžinti 401.",
+      "item": [
+        {
+          "name": "GET me with expired access token",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{expiredAccessToken}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/me"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Pasibaigęs access token grąžina 401', function () { pm.response.to.have.status(401); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Apklausos",
+      "item": [
+        {
+          "name": "GET apklausų sąrašas su pagination",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/apklausos?page=1&limit=5"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 ir pagination forma', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body).to.have.all.keys('page', 'limit', 'total', 'totalPages', 'data');",
+            "  pm.expect(body.page).to.eql(1);",
+            "  pm.expect(body.limit).to.eql(5);",
+            "  pm.expect(body.data).to.be.an('array');",
+            "  if (body.data.length) pm.expect(body.data[0]._links).to.have.property('klausimai');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET apklausos pagal pavadinimą",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/apklausos?pavadinimas=programavimo"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 filtruotas sąrašas', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().data).to.be.an('array');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET netinkamas page",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/apklausos?page=1.5"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Netinkamas query grąžina 400', function () { pm.response.to.have.status(400); });"
+          ] } }]
+        },
+        {
+          "name": "POST nauja apklausa",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pavadinimas\": \"Postman programavimo apklausa\",\n  \"aprasymas\": \"Postman CRUD testų apklausa\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 ir apklausos nuorodos', function () {",
+            "  pm.response.to.have.status(201);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body._links).to.have.property('self');",
+            "  pm.expect(body._links).to.have.property('klausimai');",
+            "  pm.collectionVariables.set('apklausaId', body.id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST netinkamas apklausos body",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pavadinimas\": 123\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Netinkamas body grąžina 422', function () { pm.response.to.have.status(422); });"
+          ] } }]
+        },
+        {
+          "name": "POST kita apklausa scoping testui",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pavadinimas\": \"Kita Postman apklausa\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Antroji apklausa sukurta', function () {",
+            "  pm.response.to.have.status(201);",
+            "  pm.collectionVariables.set('otherApklausaId', pm.response.json().id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET apklausa pagal ID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 ir hypermedia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json()._links).to.have.property('klausimai');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET apklausa su netinkamu ID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/apklausos/abc" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Netinkamas ID grąžina 400', function () { pm.response.to.have.status(400); });"
+          ] } }]
+        },
+        {
+          "name": "GET neegzistuojanti apklausa",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/apklausos/999999" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Nerasta apklausa grąžina 404', function () { pm.response.to.have.status(404); });"
+          ] } }]
+        },
+        {
+          "name": "PUT apklausa",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pavadinimas\": \"Atnaujinta Postman programavimo apklausa\",\n  \"aprasymas\": \"Atnaujinta per Postman\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Apklausa atnaujinta su nuorodomis', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json()._links).to.have.property('self');",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Klausimai",
+      "item": [
+        {
+          "name": "POST klausimas",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"klausimo_tekstas\": \"Kokia kalba naudojama Postman teste?\",\n  \"a_variantas\": \"Python\",\n  \"b_variantas\": \"JavaScript\",\n  \"c_variantas\": \"Java\",\n  \"d_variantas\": \"C++\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}/klausimai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 ir klausimo nuorodos', function () {",
+            "  pm.response.to.have.status(201);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body._links).to.have.property('atsakymai');",
+            "  pm.collectionVariables.set('klausimasId', body.id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST netinkamas klausimo body",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"klausimo_tekstas\": 7,\n  \"a_variantas\": \"A\",\n  \"b_variantas\": \"B\",\n  \"c_variantas\": \"C\",\n  \"d_variantas\": \"D\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}/klausimai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Netinkamas klausimo body grąžina 422', function () { pm.response.to.have.status(422); });"
+          ] } }]
+        },
+        {
+          "name": "GET klausimų sąrašas su pagination ir filtru",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}/klausimai?page=1&limit=5&tekstas=Postman"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 klausimų puslapis', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body).to.have.property('totalPages');",
+            "  pm.expect(body.data).to.be.an('array');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET klausimas pagal ID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}/klausimai/{{klausimasId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 ir klausimo hypermedia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json()._links).to.have.property('apklausa');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "PUT klausimas",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"klausimo_tekstas\": \"Atnaujintas klausimas Postman teste?\",\n  \"a_variantas\": \"Python\",\n  \"b_variantas\": \"JavaScript\",\n  \"c_variantas\": \"Java\",\n  \"d_variantas\": \"C++\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}/klausimai/{{klausimasId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Klausimas atnaujintas', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json()._links).to.have.property('atsakymai');",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Atsakymai ir hierarchija",
+      "item": [
+        {
+          "name": "POST atsakymas",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pasirinktas_variantas\": 2\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/klausimai/{{klausimasId}}/atsakymai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 ir atsakymo nuorodos', function () {",
+            "  pm.response.to.have.status(201);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body._links).to.have.property('collection');",
+            "  pm.collectionVariables.set('atsakymasId', body.id);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST atsakymas su string variantu",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pasirinktas_variantas\": \"2\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/klausimai/{{klausimasId}}/atsakymai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('String variantas atmetamas su 422', function () { pm.response.to.have.status(422); });"
+          ] } }]
+        },
+        {
+          "name": "GET atsakymų sąrašas su pagination ir filtru",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/klausimai/{{klausimasId}}/atsakymai?page=1&limit=5&variantas=2"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 filtruotas atsakymų puslapis', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body).to.have.property('totalPages');",
+            "  pm.expect(body.data).to.be.an('array');",
+            "  body.data.forEach(function (answer) { pm.expect(answer.pasirinktas_variantas).to.eql(2); });",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET netinkamas atsakymo filtras",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/klausimai/{{klausimasId}}/atsakymai?variantas=8" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Netinkamas filtras grąžina 400', function () { pm.response.to.have.status(400); });"
+          ] } }]
+        },
+        {
+          "name": "GET atsakymas pagal ID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/klausimai/{{klausimasId}}/atsakymai/{{atsakymasId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 ir atsakymo hypermedia', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json()._links).to.have.property('collection');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "PUT atsakymas",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"pasirinktas_variantas\": 3\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/klausimai/{{klausimasId}}/atsakymai/{{atsakymasId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Atsakymas atnaujintas', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().pasirinktas_variantas).to.eql(3);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET hierarchinė apklausa-klausimas-atsakymai",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}/klausimai/{{klausimasId}}/atsakymai"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 ir visi trys hierarchijos lygiai', function () {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body).to.have.all.keys('apklausa', 'klausimas', 'atsakymai', '_links');",
+            "  pm.expect(body.apklausa._links.self).to.be.a('string');",
+            "  pm.expect(body.klausimas._links).to.have.property('atsakymai');",
+            "  pm.expect(body.atsakymai).to.be.an('array').that.is.not.empty;",
+            "  pm.expect(body._links).to.have.property('self');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET hierarchija su neteisingu apklausos ID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/apklausos/abc/klausimai/{{klausimasId}}/atsakymai" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Netinkamas apklausos ID grąžina 400', function () { pm.response.to.have.status(400); });"
+          ] } }]
+        },
+        {
+          "name": "GET hierarchija su kitos apklausos klausimu",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/apklausos/{{otherApklausaId}}/klausimai/{{klausimasId}}/atsakymai" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Neteisingas URL scope grąžina 404', function () { pm.response.to.have.status(404); });"
+          ] } }]
+        },
+        {
+          "name": "DELETE atsakymas",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/klausimai/{{klausimasId}}/atsakymai/{{atsakymasId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Atsakymas ištrintas', function () {",
+            "  pm.response.to.have.status(204);",
+            "  pm.expect(pm.response.text()).to.eql('');",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Valymas",
+      "item": [
+        {
+          "name": "DELETE klausimas",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}/klausimai/{{klausimasId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Klausimas ištrintas', function () { pm.response.to.have.status(204); });"
+          ] } }]
+        },
+        {
+          "name": "DELETE apklausa",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/apklausos/{{apklausaId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('DELETE grąžina 204 be turinio', function () {",
+            "  pm.response.to.have.status(204);",
+            "  pm.expect(pm.response.text()).to.eql('');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "DELETE kita apklausa",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/apklausos/{{otherApklausaId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Antroji apklausa ištrinta', function () { pm.response.to.have.status(204); });"
+          ] } }]
+        }
+      ]
+    }
+  ]
+}

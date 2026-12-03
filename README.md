@@ -1,630 +1,233 @@
-# Tyrimas REST API
+# Tyrimas
 
-REST API sistema, skirta apklausų kūrimui, klausimų valdymui ir atsakymų pateikimui.
+React + Vite frontend and Node.js, Express and PostgreSQL API for surveys,
+multiple-choice questions, and answers. The API includes JWT authentication
+and backend-enforced role/ownership authorization. Render deployment is
+configured in [`render.yaml`](render.yaml); see
+[`docs/deployment.md`](docs/deployment.md).
 
-Projektas realizuotas naudojant **Node.js**, **Express.js** ir **PostgreSQL**. API dokumentacijai naudojamas **OpenAPI / Swagger**, o API testavimui naudojamas **Postman**.
+## Technologies and structure
 
----
-
-## Projekto paskirtis
-
-Pagrindiniai taikomosios srities objektai:
-
-```text
-Apklausa
-   ↓ 1:N
-Klausimas
-   ↓ 1:N
-Atsakymas
-```
-
-Sistema leidžia kurti, peržiūrėti, atnaujinti ir šalinti apklausas, klausimus bei atsakymus. Taip pat realizuotas puslapiavimas, filtravimas, hypermedia nuorodos ir hierarchinis endpointas, apimantis visus tris objektus.
-
----
-
-## Naudotos technologijos
-
-- Node.js
-- Express.js
-- PostgreSQL
-- `pg`
-- dotenv
-- cors
-- swagger-jsdoc
-- swagger-ui-express
-- nodemon
-- OpenAPI 3.0
-- Swagger UI
-- Postman
-- Git / GitHub
-
----
-
-## Projekto struktūra
+- Node.js, Express, PostgreSQL (`pg` with parameterized SQL)
+- `jsonwebtoken` with HS256, `bcryptjs` password hashing, and
+  `express-rate-limit`
+- Swagger UI/OpenAPI and a Postman collection
 
 ```text
-saitynas/
-│
-├── database/
-│   ├── schema.sql
-│   └── seed.sql
-│
-├── src/
-│   ├── config/
-│   │   └── db.js
-│   ├── controllers/
-│   │   ├── apklausaController.js
-│   │   ├── klausimasController.js
-│   │   └── atsakymasController.js
-│   ├── routes/
-│   │   ├── apklausaRoutes.js
-│   │   ├── klausimasRoutes.js
-│   │   └── atsakymasRoutes.js
-│   ├── utils/
-│   │   └── validation.js
-│   ├── app.js
-│   └── swagger.js
-│
-├── .env
-├── .gitignore
-├── package.json
-├── package-lock.json
-└── README.md
+database/
+  schema.sql
+  auth_migration.sql
+  seed.sql
+docs/
+  deployment.md
+src/
+  config/db.js
+  config/initializeDatabase.js
+  controllers/
+  middleware/
+  routes/
+  utils/token.js
+  utils/validation.js
+  app.js
+  swagger.js
+postman/Tyrimas.postman_collection.json
 ```
 
----
-
-## Sistemos architektūra
+## Database model
 
 ```text
-Postman / Swagger / klientas
-            ↓
-          HTTP
-            ↓
-          app.js
-            ↓
-          routes
-            ↓
-        controllers
-            ↓
-       validation.js
-            ↓
-        pool.query()
-            ↓
-        PostgreSQL
-            ↓
-      JSON + HTTP statusas
+naudotojas 1:N apklausa 1:N klausimas 1:N atsakymas
+naudotojas 1:N atsakymas
+naudotojas 1:N refresh_token
 ```
 
-- `app.js` registruoja middleware, route'us ir paleidžia serverį.
-- `routes` aprašo URL, HTTP metodus ir Swagger specifikaciją.
-- `controllers` vykdo validaciją, SQL užklausas ir formuoja atsakymus.
-- `validation.js` turi bendras validacijos funkcijas.
+- `naudotojas` stores a unique email, bcrypt password hash, and a checked
+  `respondent`, `creator`, or `admin` role.
+- `apklausa.kurejas_id` identifies the creator; the API sets this from the
+  verified JWT, never from a client-supplied owner ID.
+- `atsakymas.naudotojas_id` identifies the authenticated respondent/creator.
+- `refresh_token` stores the refresh JWT's UUID `jti`, user, expiry and
+  revocation time—not the raw refresh token.
+- Deleting a survey still cascades to its questions and answers.
 
----
+On application startup, `src/config/initializeDatabase.js` creates any
+missing tables, applies `database/auth_migration.sql`, and runs the safe,
+repeatable `database/seed.sql`. Database initialization is serialized with a
+PostgreSQL advisory lock. It does not drop or truncate tables, and seed
+inserts do not overwrite existing user passwords or survey data. For existing
+pre-authentication data, back it up before first startup; the migration
+preserves rows and associates legacy surveys/answers with the demo creator
+and respondent.
 
-## Duomenų bazė
+## Configuration and startup
 
-Naudojama PostgreSQL duomenų bazė `tyrimas_db`.
-
-### `apklausa`
-
-```text
-id
-pavadinimas
-aprasymas
-sukurta
-```
-
-### `klausimas`
-
-```text
-id
-apklausa_id
-klausimo_tekstas
-a_variantas
-b_variantas
-c_variantas
-d_variantas
-```
-
-### `atsakymas`
-
-```text
-id
-klausimas_id
-pasirinktas_variantas
-pateikta
-```
-
-`pasirinktas_variantas` reikšmės:
-
-```text
-1 = A
-2 = B
-3 = C
-4 = D
-```
-
-Ryšiai:
-
-```text
-Apklausa 1:N Klausimas
-Klausimas 1:N Atsakymas
-```
-
-Naudojamas `ON DELETE CASCADE`, todėl šalinant tėvinį resursą pašalinami ir susiję priklausomi įrašai.
-
----
-
-## Projekto paleidimas
-
-### 1. Įdiegti priklausomybes
+Install dependencies:
 
 ```bash
 npm install
 ```
 
-### 2. Sukurti PostgreSQL duomenų bazę
+Copy `.env.example` to `.env`, set the PostgreSQL connection values, and
+generate two different random secrets of at least 32 bytes. For example, run
+this in Node.js twice and use each output for a different variable:
 
-```text
-tyrimas_db
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-### 3. Paleisti DB schemą
+Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` in the ignored local `.env`.
+The server refuses to start if a secret is missing, shorter than 32 bytes, or
+the two secrets match. `DATABASE_URL`, when provided, takes precedence over
+the local `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`
+settings. Optional `ADMIN_PASSWORD`, `DEMO_CREATOR_PASSWORD`, and
+`DEMO_RESPONDENT_PASSWORD` configure demo accounts; if omitted, startup uses
+random passwords that are not exposed or logged. Never commit `.env` or use
+demo accounts for sensitive production data.
 
-```text
-database/schema.sql
-```
-
-### 4. Įkelti demonstracinius duomenis
-
-```text
-database/seed.sql
-```
-
-### 5. Sukurti `.env`
-
-```env
-PORT=3000
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=tyrimas_db
-DB_USER=postgres
-DB_PASSWORD=JUSU_POSTGRESQL_SLAPTAZODIS
-```
-
-Tikras slaptažodis neturi būti laikomas Git saugykloje.
-
-`.gitignore` rekomenduojama turėti:
-
-```text
-node_modules/
-.env
-.idea/
-```
-
-### 6. Paleisti serverį
+Start the API:
 
 ```bash
 npm run dev
 ```
 
-Serveris:
+Or use `npm start`. The default port is `3000`.
 
-```text
-http://localhost:3000
-```
+## Authentication
 
-Swagger:
-
-```text
-http://localhost:3000/api-docs
-```
-
----
-
-## 15 pagrindinių REST API metodų
-
-### Apklausos
-
-```text
-GET     /api/apklausos
-GET     /api/apklausos/:id
-POST    /api/apklausos
-PUT     /api/apklausos/:id
-DELETE  /api/apklausos/:id
-```
-
-### Klausimai
-
-```text
-GET     /api/apklausos/:apklausaId/klausimai
-GET     /api/apklausos/:apklausaId/klausimai/:id
-POST    /api/apklausos/:apklausaId/klausimai
-PUT     /api/apklausos/:apklausaId/klausimai/:id
-DELETE  /api/apklausos/:apklausaId/klausimai/:id
-```
-
-### Atsakymai
-
-```text
-GET     /api/klausimai/:klausimasId/atsakymai
-GET     /api/klausimai/:klausimasId/atsakymai/:id
-POST    /api/klausimai/:klausimasId/atsakymai
-PUT     /api/klausimai/:klausimasId/atsakymai/:id
-DELETE  /api/klausimai/:klausimasId/atsakymai/:id
-```
-
----
-
-## Hierarchinis endpointas
-
-Papildomai realizuotas endpointas, apimantis visą hierarchiją:
+The API uses stateless JWT access tokens for protected REST requests. Login
+returns an access token that expires after 15 minutes and a refresh token
+that expires after 7 days. Send the access token as:
 
 ```http
-GET /api/apklausos/:apklausaId/klausimai/:klausimasId/atsakymai
+Authorization: Bearer <accessToken>
 ```
 
-Pavyzdys:
-
-```http
-GET /api/apklausos/1/klausimai/1/atsakymai
-```
-
-Šis endpointas viename response sujungia:
-
-```text
-Apklausa
-+
-Klausimas
-+
-Atsakymai
-```
-
-Taip realizuojamas URL scoping ir reikalavimas grąžinti resursą, sukonstruotą iš kelių esybių.
-
----
-
-## Puslapiavimas
-
-Puslapiavimas realizuotas pagrindiniuose LIST endpointuose.
-
-### Apklausos
-
-```http
-GET /api/apklausos?page=1&limit=5
-```
-
-### Klausimai
-
-```http
-GET /api/apklausos/1/klausimai?page=1&limit=5
-```
-
-### Atsakymai
-
-```http
-GET /api/klausimai/1/atsakymai?page=1&limit=5
-```
-
-Naudojami query parametrai:
-
-```text
-page
-limit
-```
-
-`limit` leidžiamas intervale `1–100`.
-
-Pavyzdinė response struktūra:
-
-```json
-{
-  "page": 1,
-  "limit": 5,
-  "total": 10,
-  "totalPages": 2,
-  "data": []
-}
-```
-
----
-
-## Filtravimas
-
-### Apklausų filtravimas
-
-```http
-GET /api/apklausos?pavadinimas=programavimo
-```
-
-### Klausimų filtravimas
-
-```http
-GET /api/apklausos/1/klausimai?tekstas=programavimo
-```
-
-### Atsakymų filtravimas
-
-```http
-GET /api/klausimai/1/atsakymai?variantas=1
-```
-
-Tekstiniam filtravimui PostgreSQL naudojamas `ILIKE`.
-
-Puslapiavimą ir filtravimą galima naudoti kartu:
-
-```http
-GET /api/apklausos?page=1&limit=5&pavadinimas=programavimo
-```
-
----
-
-## Hypermedia
-
-Esminiams resursams grąžinamas `_links` objektas.
-
-Pavyzdys:
-
-```json
-{
-  "id": 1,
-  "pavadinimas": "Programavimo apklausa",
-  "_links": {
-    "self": "/api/apklausos/1",
-    "klausimai": "/api/apklausos/1/klausimai"
-  }
-}
-```
-
-Klausimo resurse pateikiamos nuorodos į:
-
-```text
-self
-apklausa
-atsakymai
-```
-
-Atsakymo resurse pateikiamos nuorodos į:
-
-```text
-self
-collection
-```
-
-Hierarchiniame response taip pat pateikiamos nuorodos į susijusius resursus.
-
----
-
-## Validacija
-
-Bendra validacijos logika laikoma:
-
-```text
-src/utils/validation.js
-```
-
-Naudojamos funkcijos:
-
-```javascript
-parsePositiveInteger(...)
-isNonEmptyString(...)
-```
-
-### Blogi ID
-
-Tokios reikšmės:
-
-```text
-abc
--1
-0
-1.5
-```
-
-grąžina:
-
-```text
-400 Bad Request
-```
-
-Teisingo formato, bet neegzistuojantis ID grąžina:
-
-```text
-404 Not Found
-```
-
-### Blogas request body
-
-Pavyzdys:
-
-```json
-{
-  "pavadinimas": 123
-}
-```
-
-grąžina:
-
-```text
-422 Unprocessable Entity
-```
-
-Neteisingas atsakymo variantas:
-
-```json
-{
-  "pasirinktas_variantas": 8
-}
-```
-
-grąžina `422`.
-
----
-
-## HTTP statuso kodai
-
-| Statusas | Reikšmė |
-|---|---|
-| `200 OK` | Sėkmingas GET arba PUT |
-| `201 Created` | Sėkmingas POST |
-| `204 No Content` | Sėkmingas DELETE be response body |
-| `400 Bad Request` | Neteisingas path/query parametras |
-| `404 Not Found` | Resursas nerastas |
-| `422 Unprocessable Entity` | Neteisingas request body |
-| `500 Internal Server Error` | Netikėta serverio arba DB klaida |
-
-Vartotojo įvesties klaidos validuojamos prieš SQL vykdymą, todėl jos neturi virsti `500` klaidomis.
-
----
-
-## SQL saugumas
-
-Naudojamos parametrizuotos SQL užklausos.
-
-Pavyzdys:
-
-```javascript
-const result = await pool.query(
-  'SELECT * FROM apklausa WHERE id = $1',
-  [id]
-);
-```
-
-Tai sumažina SQL injection riziką, nes vartotojo duomenys nėra tiesiogiai jungiami su SQL tekstu.
-
----
-
-## Swagger / OpenAPI
-
-Swagger dokumentacija pasiekiama:
-
-```text
-http://localhost:3000/api-docs
-```
-
-Dokumentacijoje aprašyti:
-
-- HTTP metodai;
-- path parametrai;
-- query parametrai;
-- request body;
-- response struktūros;
-- statuso kodai;
-- pagination;
-- filtering;
-- hypermedia;
-- hierarchinis endpointas.
-
-Swagger UI leidžia išbandyti endpointus naudojant `Try it out`.
-
----
-
-## Postman testavimas
-
-Parengtas Postman requestų rinkinys pagrindiniams API metodams ir klaidų scenarijams.
-
-Tikrinami statusai:
-
-```text
-200
-201
-204
-400
-404
-422
-```
-
-Pavyzdys:
-
-```javascript
-pm.test("Statusas yra 200", function () {
-    pm.response.to.have.status(200);
-});
-```
-
-Taip pat testuojama:
-
-- puslapiavimo struktūra;
-- filtravimo rezultatai;
-- hypermedia `_links`;
-- hierarchinis response;
-- neteisingi ID;
-- neteisingi payload.
-
-Collection Runner leidžia greitai pademonstruoti API metodų veikimą.
-
----
-
-## REST principų taikymas
-
-API URL aprašo resursus, o veiksmą nusako HTTP metodas.
-
-Teisingi pavyzdžiai:
-
-```http
-GET /api/apklausos
-POST /api/apklausos
-GET /api/apklausos/1
-GET /api/apklausos/1/klausimai
-```
-
-Nenaudojami veiksmais pavadinti URL, tokie kaip:
-
-```text
-/createApklausa
-/getApklausa
-/deleteKlausimas
-```
-
-API yra stateless: kiekviena užklausa turi visą informaciją, reikalingą jai apdoroti.
-
----
-
-## Projekto būklė
-
-- [x] 3 taikomosios srities objektai
-- [x] 1:N hierarchiniai ryšiai
-- [x] 15 CRUD + LIST API metodų
-- [x] Hierarchinis endpointas per visus 3 objektus
-- [x] Resursas iš kelių esybių
-- [x] PostgreSQL duomenų bazė
-- [x] Prasmingi seed duomenys
-- [x] REST URI struktūra
-- [x] JSON atsakymai
-- [x] Teisingi HTTP statuso kodai
-- [x] ID ir payload validacija
-- [x] Puslapiavimas
-- [x] Filtravimas
-- [x] Hypermedia
-- [x] OpenAPI / Swagger
-- [x] Postman testavimo aplinka
-- [x] GitHub saugykla
-- [x] README dokumentacija
-
----
-
-## Trumpa paleidimo seka
-
-```text
-1. Sukurti PostgreSQL DB tyrimas_db
-2. Paleisti database/schema.sql
-3. Paleisti database/seed.sql
-4. Sukurti .env
-5. npm install
-6. npm run dev
-7. Atidaryti http://localhost:3000/api-docs
-8. Paleisti Postman testus
-```
-
----
-
-## Autorius
-
-KTU Informatikos fakultetas  
-Programų sistemos
-
-Projektas parengtas dalykui:
-
-**T120B165 Saityno taikomųjų programų projektavimas**
+Refresh and logout take the refresh token in JSON request bodies. Refresh
+token rotation revokes the old `jti` and registers a new one inside a database
+transaction; a revoked or previously rotated token cannot be reused. Logout
+marks its refresh token revoked. Passwords are hashed with bcrypt cost 12.
+Passwords, password hashes, and raw tokens are not returned in API responses
+or written to application logs.
+
+JWT has three parts: **Header**, **Payload**, and **Signature**. The header
+declares the token type and `HS256` algorithm. The access payload contains
+`sub`, `userId`, `role`, `iat`, `exp`, and an access-token type claim; refresh
+payloads contain `sub`, `userId`, `jti`, `iat`, `exp`, and a refresh-token
+type claim. The payload is Base64URL encoded, **not encrypted**, so do not put
+secrets or personal credentials in it. The HS256 signature detects payload
+changes: changing a role invalidates the signature, and verification only
+accepts HS256 and the expected issuer/token type. Keep both strong signing
+secrets private and separate.
+
+Refresh checks the JWT signature and expiry, verifies the stored `jti` is
+present, unexpired and not revoked, then reloads the user's current role from
+PostgreSQL before issuing new tokens. Database-stored `jti` values alone do
+not enable a refresh without the signed token.
+
+This lab sends refresh tokens in the request body to make Postman/API use
+straightforward. A production browser app commonly stores refresh tokens in
+`HttpOnly; Secure` cookies so JavaScript cannot directly read them. Cookies
+also require deliberate CSRF and `SameSite` protections. The
+`Authorization` header is convenient for REST clients and Postman; a cookie
+can better limit refresh-token exposure to XSS token theft.
+
+Registration permits only `respondent` and `creator`; an admin account is
+created only when `ADMIN_PASSWORD` is configured. Demo emails are
+`admin@example.com`, `creator1@example.com`, and
+`respondent1@example.com`. In Render, the corresponding generated password
+environment variables are available in the backend service settings.
+
+## Authorization and ownership
+
+- **Guest:** can read surveys and questions, but has no token role.
+- **Respondent:** can read public surveys/questions, submit answers, and
+  access or change only their own answers.
+- **Creator:** has respondent access, can create surveys, and can manage
+  questions/surveys only when the survey's database `kurejas_id` matches the
+  verified JWT `userId`. A creator can read answers only for their own
+  surveys and can change only their own submitted answers.
+- **Admin:** can operate on all surveys, questions, and answers; ownership
+  checks do not restrict the admin.
+
+The API never trusts owner IDs or role changes from request bodies. Survey
+ownership is checked in PostgreSQL; question ownership is checked through its
+parent survey; answer ownership is checked through `naudotojas_id`. This
+prevents one creator/respondent from changing another user's records even
+when both users have the same role.
+
+`401 Unauthorized` means no valid access/refresh credentials were provided;
+`403 Forbidden` means the authenticated user lacks the role or ownership
+permission. Authentication endpoints are limited to 20 requests per IP per
+15 minutes to reduce password guessing and token abuse.
+
+All SQL values, including emails and IDs, use PostgreSQL parameter
+placeholders (`$1`, `$2`, ...); parameterized queries are the primary SQL
+injection defense.
+
+## API endpoints
+
+Authentication:
+
+| Method | Path | Access |
+|---|---|---|
+| POST | `/api/auth/register` | Public; respondent/creator only |
+| POST | `/api/auth/login` | Public |
+| POST | `/api/auth/refresh` | Public, refresh token in body |
+| POST | `/api/auth/logout` | Public, refresh token in body |
+| GET | `/api/auth/me` | Access JWT |
+
+Survey, question and answer CRUD:
+
+| Method | Path | Access |
+|---|---|---|
+| GET | `/api/apklausos` | Public |
+| GET | `/api/apklausos/:id` | Public |
+| POST | `/api/apklausos` | Creator/admin |
+| PUT | `/api/apklausos/:id` | Owning creator/admin |
+| DELETE | `/api/apklausos/:id` | Owning creator/admin |
+| GET | `/api/apklausos/:apklausaId/klausimai` | Public |
+| GET | `/api/apklausos/:apklausaId/klausimai/:id` | Public |
+| POST | `/api/apklausos/:apklausaId/klausimai` | Owning creator/admin |
+| PUT | `/api/apklausos/:apklausaId/klausimai/:id` | Owning creator/admin |
+| DELETE | `/api/apklausos/:apklausaId/klausimai/:id` | Owning creator/admin |
+| GET | `/api/klausimai/:klausimasId/atsakymai` | Own answers, owning creator, admin |
+| GET | `/api/klausimai/:klausimasId/atsakymai/:id` | Own answer, owning creator, admin |
+| POST | `/api/klausimai/:klausimasId/atsakymai` | Authenticated user |
+| PUT | `/api/klausimai/:klausimasId/atsakymai/:id` | Answer owner/admin |
+| DELETE | `/api/klausimai/:klausimasId/atsakymai/:id` | Answer owner/admin |
+| GET | `/api/apklausos/:apklausaId/klausimai/:klausimasId/atsakymai` | Owning creator/admin |
+
+The hierarchical endpoint checks that the question belongs to the URL's
+survey. Answer endpoints do not reveal other respondents' individual
+responses. Existing pagination, filters, hypermedia links, and CRUD status
+codes are retained.
+
+## HTTP status codes
+
+- `200`: successful GET, login, refresh or PUT
+- `201`: successful registration or resource creation
+- `204`: successful delete/logout, no response body
+- `400`: invalid path or query parameter
+- `401`: missing, invalid, expired or revoked credentials
+- `403`: authenticated but role/ownership is insufficient
+- `404`: resource does not exist
+- `409`: duplicate registration email
+- `422`: invalid request body
+- `429`: authentication rate limit exceeded
+- `500`: unexpected server or database failure
+
+## Swagger
+
+Open [http://localhost:3000/api-docs](http://localhost:3000/api-docs) locally;
+the deployed Swagger URL is `https://<backend-service>.onrender.com/api-docs`.
+Protected operations use the Swagger **Authorize** button with the access
+JWT (do not enter the `Bearer ` prefix into the token field).
+
+## Postman
+
+Import `postman/Tyrimas.postman_collection.json`. Set the `baseUrl` collection
+variable if needed. The collection covers the original CRUD requests and the
+authentication/security scenarios, stores login and rotated tokens in
+collection variables, and sends protected requests using
+`Authorization: Bearer {{accessToken}}`. The expired-access-token scenario
+requires using a saved access token after its 15-minute expiry.

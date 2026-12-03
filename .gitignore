@@ -1,0 +1,19 @@
+# Dependencies and generated build output
+node_modules/
+dist/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+
+# Local IDE state
+.idea/
+
+# Private keys and local database files
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
