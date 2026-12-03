@@ -221,10 +221,16 @@ codes are retained.
 
 ## Swagger
 
-Open [http://localhost:3000/api-docs](http://localhost:3000/api-docs) locally;
-the deployed Swagger URL is `https://<backend-service>.onrender.com/api-docs`.
-Protected operations use the Swagger **Authorize** button with the access
-JWT (do not enter the `Bearer ` prefix into the token field).
+The complete OpenAPI 3.0 specification is available in
+[`api-spec.yaml`](api-spec.yaml). Swagger UI reads this same file, so the
+interactive documentation and report specification stay in sync.
+
+- Local Swagger UI: [http://localhost:3000/api-docs](http://localhost:3000/api-docs)
+- Published Swagger UI: [https://tyrimas-api.onrender.com/api-docs](https://tyrimas-api.onrender.com/api-docs)
+- Published OpenAPI YAML: [https://tyrimas-api.onrender.com/api-spec.yaml](https://tyrimas-api.onrender.com/api-spec.yaml)
+
+Protected operations use Swagger's **Authorize** button with the access JWT;
+Swagger UI adds the `Bearer` prefix.
 
 ## Postman
 

@@ -1,0 +1,1583 @@
+openapi: 3.0.3
+info:
+  title: Tyrimas REST API
+  version: 1.0.0
+  description: |
+    Apklausų, klausimų, atsakymų ir naudotojų autentifikacijos REST API.
+
+    **Autentifikacija.** Prieigos JWT perduodamas `Authorization: Bearer <access-token>`
+    antraštėje. Jis galioja 15 minučių. Atnaujinimo JWT perduodamas JSON
+    `refreshToken` lauke prisijungimo, atnaujinimo ir atsijungimo metu; jis
+    galioja 7 dienas. `POST /api/auth/refresh` atominiu veiksmu atšaukia seną
+    atnaujinimo žetoną ir grąžina naują porą. Pakartotinai naudoti seną žetoną
+    negalima. Prieigos žetonas naudojamas saugiems API metodams, atnaujinimo
+    žetonas – tik atnaujinimo ir atsijungimo užklausų JSON turinyje.
+
+    **Rolės ir nuosavybė.** Registracija leidžia pasirinkti `respondent` arba
+    `creator`; `admin` paskyra sukuriama konfigūruojant serverį. `creator`
+    kuria apklausas ir tvarko tik savo apklausas bei jų klausimus, taip pat gali
+    matyti tų apklausų atsakymus. `respondent` pateikia ir mato tik savo
+    atsakymus. `admin` gali tvarkyti visus resursus. Viešuose apklausų GET
+    metoduose prieigos žetonas neprivalomas; neteisingas ar pasibaigęs žetonas
+    laikomas nepridėtu.
+
+    **Puslapiavimas ir nuorodos.** Apklausų, klausimų ir atsakymų sąrašai priima
+    `page` (numatytoji reikšmė 1) ir `limit` (numatytoji reikšmė 10, didžiausia
+    100). Sąrašai grąžina `page`, `limit`, `total`, `totalPages` ir `data`.
+    Apklausas galima filtruoti `pavadinimas`, klausimus – `tekstas`, atsakymus –
+    `variantas` (1–4). Resursuose pateikiami `_links` su hierarchinių resursų
+    keliais.
+
+    **Hierarchija.** Klausimai adresuojami apklausos viduje:
+    `/api/apklausos/{apklausaId}/klausimai/{id}`. Atsakymai adresuojami klausimo
+    viduje: `/api/klausimai/{klausimasId}/atsakymai/{id}`. Papildomas
+    `/api/apklausos/{apklausaId}/klausimai/{klausimasId}/atsakymai` metodas
+    pateikia apklausą, jos klausimą ir visus klausimo atsakymus; jį gali naudoti
+    tik apklausos savininkas-kūrėjas arba administratorius.
+servers:
+  - url: http://localhost:3000
+    description: Vietinis serveris
+  - url: https://tyrimas-api.onrender.com
+    description: Publikuotas Render serveris
+tags:
+  - name: Autentifikacija
+    description: Registracija, prisijungimas ir žetonų valdymas
+  - name: Apklausos
+    description: Apklausų sąrašo gavimas ir valdymas
+  - name: Klausimai
+    description: Apklausų klausimų gavimas ir valdymas
+  - name: Atsakymai
+    description: Atsakymų pateikimas ir pagal teises apribota peržiūra
+  - name: Sistemos metodai
+    description: API veikimo ir duomenų bazės ryšio patikros
+paths:
+  /:
+    get:
+      tags: [Sistemos metodai]
+      summary: Patikrinti API pasiekiamumą
+      description: "Pavyzdys: `GET /`."
+      operationId: getApiStatus
+      responses:
+        '200':
+          description: API veikia
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+              example:
+                message: Tyrimas REST API veikia
+  /health:
+    get:
+      tags: [Sistemos metodai]
+      summary: Sveikatos patikra
+      description: "Pavyzdys: `GET /health`. Patikrina API procesą, bet ne duomenų bazės ryšį."
+      operationId: getHealth
+      responses:
+        '200':
+          description: API procesas veikia
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+              example:
+                status: ok
+  /api/test-db:
+    get:
+      tags: [Sistemos metodai]
+      summary: Patikrinti duomenų bazės ryšį
+      description: "Pavyzdys: `GET /api/test-db`."
+      operationId: testDatabase
+      responses:
+        '200':
+          description: Duomenų bazės užklausa įvykdyta
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: Database connection successful }
+                  databaseTime: { type: string, format: date-time }
+              example:
+                message: Database connection successful
+                databaseTime: '2026-12-03T15:40:00.000Z'
+        '500':
+          $ref: '#/components/responses/DatabaseConnectionError'
+  /api/auth/register:
+    post:
+      tags: [Autentifikacija]
+      summary: Registruoti naudotoją
+      description: |
+        Sukuria respondentą arba kūrėją; administratoriaus rolės registracija
+        viešai neleidžiama. Slaptažodis turi būti bent 12 simbolių (iki 72 UTF-8
+        baitų). Autentifikacija nereikalinga. Pavyzdys:
+        `POST /api/auth/register`.
+      operationId: registerUser
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X POST https://tyrimas-api.onrender.com/api/auth/register \
+              -H "Content-Type: application/json" \
+              -d '{"vardas":"Austėja Petrauskaitė","email":"austeja@example.com","password":"SaugusSlaptazodis123","role":"respondent"}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              vardas: Austėja Petrauskaitė
+              email: austeja@example.com
+              password: SaugusSlaptazodis123
+              role: respondent
+      responses:
+        '201':
+          description: Naudotojas sukurtas; slaptažodis ir jo maiša negrąžinami
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserEnvelope'
+              example:
+                user:
+                  id: 21
+                  vardas: Austėja Petrauskaitė
+                  email: austeja@example.com
+                  role: respondent
+                  sukurta: '2026-12-03T15:40:00.000Z'
+        '409':
+          description: El. pašto adresas jau registruotas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Šis el. pašto adresas jau registruotas
+        '422':
+          description: Neteisingi registracijos duomenys arba neleidžiama rolė
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Nurodykite vardą, galiojantį el. paštą, bent 12 simbolių slaptažodį ir respondent arba creator rolę
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/auth/login:
+    post:
+      tags: [Autentifikacija]
+      summary: Prisijungti
+      description: |
+        Grąžina prieigos ir atnaujinimo žetonus. Nereikia autentifikacijos.
+        Registracijos, prisijungimo ir atnaujinimo maršrutams taikomas bendras
+        limitas – 20 užklausų iš IP per 15 minučių. Pavyzdys:
+        `POST /api/auth/login`.
+      operationId: loginUser
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X POST https://tyrimas-api.onrender.com/api/auth/login \
+              -H "Content-Type: application/json" \
+              -d '{"email":"austeja@example.com","password":"SaugusSlaptazodis123"}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+            example:
+              email: austeja@example.com
+              password: SaugusSlaptazodis123
+      responses:
+        '200':
+          description: Išduota žetonų pora ir vieši naudotojo duomenys
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+              example:
+                accessToken: <access-token>
+                refreshToken: <refresh-token>
+                user:
+                  id: 21
+                  vardas: Austėja Petrauskaitė
+                  email: austeja@example.com
+                  role: respondent
+        '401':
+          description: Neteisingas el. paštas arba slaptažodis
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Neteisingas el. paštas arba slaptažodis
+        '422':
+          description: Neteisingas užklausos turinys
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Nurodykite galiojantį el. paštą ir slaptažodį
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/auth/refresh:
+    post:
+      tags: [Autentifikacija]
+      summary: Atnaujinti žetonų porą
+      description: |
+        Atnaujinimo žetonas pateikiamas JSON turinyje, ne `Authorization`
+        antraštėje. Senas žetonas atšaukiamas, o nauja pora išduodama vienoje
+        duomenų bazės transakcijoje. Atšauktas žetonas pakartotinai
+        nepanaudojamas. Nereikia prieigos žetono. Taikomas 20 užklausų per
+        15 minučių vienam IP limitas. Pavyzdys: `POST /api/auth/refresh`.
+      operationId: refreshTokens
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X POST https://tyrimas-api.onrender.com/api/auth/refresh \
+              -H "Content-Type: application/json" \
+              -d '{"refreshToken":"<refresh-token>"}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+            example:
+              refreshToken: <refresh-token>
+      responses:
+        '200':
+          description: Nauja prieigos ir atnaujinimo žetonų pora
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+              example:
+                accessToken: <new-access-token>
+                refreshToken: <new-refresh-token>
+        '401':
+          description: Žetonas negalioja, pasibaigęs, atšauktas arba panaudotas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Refresh token atšauktas arba nerastas
+        '422':
+          description: Nenurodytas atnaujinimo žetonas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: refreshToken yra privalomas
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/auth/logout:
+    post:
+      tags: [Autentifikacija]
+      summary: Atsijungti ir atšaukti atnaujinimo žetoną
+      description: |
+        Atnaujinimo žetonas pateikiamas JSON turinyje. Sėkmės atveju grąžinamas
+        HTTP 204 be atsakymo turinio. Prieigos žetono nereikia. Pavyzdys:
+        `POST /api/auth/logout`.
+      operationId: logoutUser
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X POST https://tyrimas-api.onrender.com/api/auth/logout \
+              -H "Content-Type: application/json" \
+              -d '{"refreshToken":"<refresh-token>"}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+            example:
+              refreshToken: <refresh-token>
+      responses:
+        '204':
+          description: Žetonas atšauktas; atsakymo turinio nėra
+        '401':
+          description: Atnaujinimo žetonas negalioja arba jau atšauktas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Refresh token atšauktas arba nerastas
+        '422':
+          description: Nenurodytas atnaujinimo žetonas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: refreshToken yra privalomas
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/auth/me:
+    get:
+      tags: [Autentifikacija]
+      summary: Gauti prisijungusio naudotojo informaciją
+      description: "Reikalingas galiojantis prieigos žetonas. Pavyzdys: `GET /api/auth/me` su `Authorization: Bearer <access-token>`."
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Prisijungusio naudotojo duomenys be slaptažodžio
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserEnvelope' }
+              example:
+                user:
+                  id: 21
+                  vardas: Austėja Petrauskaitė
+                  email: austeja@example.com
+                  role: respondent
+                  sukurta: '2026-12-03T15:40:00.000Z'
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '404':
+          description: Naudotojas nerastas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Naudotojas nerastas
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/apklausos:
+    get:
+      tags: [Apklausos]
+      summary: Gauti apklausų sąrašą
+      description: |
+        Viešas metodas; prieigos žetonas neprivalomas. Jei jis galiojantis,
+        atsakymo `canManage` reikšmė nurodo, ar naudotojas gali tvarkyti
+        apklausą. Filtras `pavadinimas` ieško dalinio atitikmens.
+        Pavyzdys: `GET /api/apklausos?page=1&limit=10&pavadinimas=studijų`.
+      operationId: listSurveys
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: pavadinimas
+          in: query
+          description: Dalinis filtro tekstas; ieškoma pavadinime
+          required: false
+          schema: { type: string }
+          example: studijų
+      responses:
+        '200':
+          description: Apklausų sąrašas ir puslapiavimo informacija
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurveyPage' }
+              example:
+                page: 1
+                limit: 10
+                total: 1
+                totalPages: 1
+                data:
+                  - id: 1
+                    pavadinimas: Studijų kokybės apklausa
+                    aprasymas: Studentų nuomonė apie studijų kokybę.
+                    sukurta: '2026-12-03T15:40:00.000Z'
+                    canManage: false
+                    _links:
+                      self: /api/apklausos/1
+                      klausimai: /api/apklausos/1/klausimai
+        '400':
+          description: Netinkamas puslapiavimo parametras arba pavadinimo filtras
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                paging:
+                  value:
+                    error: page turi būti teigiamas sveikasis skaičius, o limit - sveikasis skaičius nuo 1 iki 100
+                filter:
+                  value:
+                    error: pavadinimas turi būti tekstas
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [Apklausos]
+      summary: Sukurti apklausą
+      description: |
+        Leidžiama `creator` arba `admin` rolei. Kūrėjo ID nustatomas pagal
+        prieigos žetoną; `kurejas_id` užklausoje neleidžiamas. Pavyzdys:
+        `POST /api/apklausos`.
+      operationId: createSurvey
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X POST https://tyrimas-api.onrender.com/api/apklausos \
+              -H "Authorization: Bearer <access-token>" -H "Content-Type: application/json" \
+              -d '{"pavadinimas":"Studijų kokybės apklausa","aprasymas":"Studentų nuomonė apie studijų kokybę."}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SurveyWrite' }
+            example:
+              pavadinimas: Studijų kokybės apklausa
+              aprasymas: Studentų nuomonė apie studijų kokybę.
+      responses:
+        '201':
+          description: Apklausa sukurta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Survey' }
+              example:
+                id: 11
+                pavadinimas: Studijų kokybės apklausa
+                aprasymas: Studentų nuomonė apie studijų kokybę.
+                sukurta: '2026-12-03T15:40:00.000Z'
+                canManage: true
+                _links:
+                  self: /api/apklausos/11
+                  klausimai: /api/apklausos/11/klausimai
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Reikalinga kūrėjo arba administratoriaus rolė
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Neturite teisės atlikti šio veiksmo
+        '422':
+          description: Neteisingi apklausos duomenys arba bandymas nustatyti savininką
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                title:
+                  value:
+                    error: Pavadinimas yra privalomas ir turi būti netuščias tekstas
+                owner:
+                  value:
+                    error: kurejas_id nustatomas pagal prisijungusį naudotoją
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/apklausos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Apklausos]
+      summary: Gauti apklausą pagal ID
+      description: "Viešas metodas su pasirenkama autentifikacija. Pavyzdys: `GET /api/apklausos/1`."
+      operationId: getSurvey
+      security:
+        - bearerAuth: []
+        - {}
+      responses:
+        '200':
+          description: Rasta apklausa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Survey' }
+              example:
+                id: 1
+                pavadinimas: Studijų kokybės apklausa
+                aprasymas: Studentų nuomonė apie studijų kokybę.
+                sukurta: '2026-12-03T15:40:00.000Z'
+                canManage: false
+                _links:
+                  self: /api/apklausos/1
+                  klausimai: /api/apklausos/1/klausimai
+        '400':
+          description: Neteisingas apklausos ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos ID }
+        '404':
+          description: Apklausa nerasta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Apklausa nerasta }
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      tags: [Apklausos]
+      summary: Atnaujinti apklausą
+      description: |
+        Leidžiama apklausos savininkui-kūrėjui arba administratoriui. Savininkas
+        nekeičiamas. Pavyzdys: `PUT /api/apklausos/1`.
+      operationId: updateSurvey
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X PUT https://tyrimas-api.onrender.com/api/apklausos/1 \
+              -H "Authorization: Bearer <access-token>" -H "Content-Type: application/json" \
+              -d '{"pavadinimas":"Atnaujinta studijų apklausa","aprasymas":"Atnaujintas aprašymas."}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SurveyWrite' }
+            example:
+              pavadinimas: Atnaujinta studijų apklausa
+              aprasymas: Atnaujintas aprašymas.
+      responses:
+        '200':
+          description: Apklausa atnaujinta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Survey' }
+              example:
+                id: 1
+                pavadinimas: Atnaujinta studijų apklausa
+                aprasymas: Atnaujintas aprašymas.
+                sukurta: '2026-12-03T15:40:00.000Z'
+                canManage: true
+                _links:
+                  self: /api/apklausos/1
+                  klausimai: /api/apklausos/1/klausimai
+        '400':
+          description: Neteisingas apklausos ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Naudotojas nėra apklausos savininkas arba neturi reikiamos rolės
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                role:
+                  value: { error: Neturite teisės atlikti šio veiksmo }
+                ownership:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+        '404':
+          description: Apklausa nerasta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Apklausa nerasta }
+        '422':
+          description: Neteisingi duomenys arba bandymas pakeisti apklausos savininką
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                title:
+                  value: { error: Pavadinimas yra privalomas ir turi būti netuščias tekstas }
+                owner:
+                  value: { error: Apklausos savininko keisti negalima }
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [Apklausos]
+      summary: Ištrinti apklausą
+      description: |
+        Leidžiama apklausos savininkui-kūrėjui arba administratoriui. Susiję
+        klausimai ir atsakymai pašalinami pagal duomenų bazės kaskados taisyklę.
+        Sėkmės atveju nėra atsakymo turinio. Pavyzdys: `DELETE /api/apklausos/1`.
+      operationId: deleteSurvey
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X DELETE https://tyrimas-api.onrender.com/api/apklausos/1 \
+              -H "Authorization: Bearer <access-token>"
+      responses:
+        '204':
+          description: Apklausa ištrinta; atsakymo turinio nėra
+        '400':
+          description: Neteisingas apklausos ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Naudotojas nėra apklausos savininkas arba neturi reikiamos rolės
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                role:
+                  value: { error: Neturite teisės atlikti šio veiksmo }
+                ownership:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+        '404':
+          description: Apklausa nerasta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Apklausa nerasta }
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/apklausos/{apklausaId}/klausimai:
+    parameters:
+      - $ref: '#/components/parameters/SurveyId'
+    get:
+      tags: [Klausimai]
+      summary: Gauti apklausos klausimų sąrašą
+      description: "Viešas metodas. Filtruojama daliniu klausimo teksto atitikmeniu. Pavyzdys: `GET /api/apklausos/1/klausimai?page=1&limit=10&tekstas=studijos`."
+      operationId: listQuestions
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: tekstas
+          in: query
+          description: Dalinis filtro tekstas, ieškomas klausimo tekste
+          required: false
+          schema: { type: string }
+          example: studijos
+      responses:
+        '200':
+          description: Klausimų sąrašas ir puslapiavimo informacija
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuestionPage' }
+              example:
+                page: 1
+                limit: 10
+                total: 1
+                totalPages: 1
+                data:
+                  - id: 4
+                    apklausa_id: 1
+                    klausimo_tekstas: Kaip vertinate studijų turinį?
+                    a_variantas: Puikiai
+                    b_variantas: Gerai
+                    c_variantas: Patenkinamai
+                    d_variantas: Prastai
+                    _links:
+                      self: /api/apklausos/1/klausimai/4
+                      apklausa: /api/apklausos/1
+                      atsakymai: /api/apklausos/1/klausimai/4/atsakymai
+        '400':
+          description: Netinkamas apklausos ID, puslapiavimo parametras arba tekstas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                id:
+                  value: { error: Neteisingas apklausos ID }
+                paging:
+                  value:
+                    error: page turi būti teigiamas sveikasis skaičius, o limit - sveikasis skaičius nuo 1 iki 100
+                filter:
+                  value: { error: tekstas turi būti tekstas }
+        '404':
+          description: Apklausa nerasta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Apklausa nerasta }
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [Klausimai]
+      summary: Sukurti apklausos klausimą
+      description: |
+        Leidžiama apklausos savininkui-kūrėjui arba administratoriui. Visi
+        klausimo tekstai ir keturi atsakymo variantai privalomi ir netušti.
+        Pavyzdys: `POST /api/apklausos/1/klausimai`.
+      operationId: createQuestion
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X POST https://tyrimas-api.onrender.com/api/apklausos/1/klausimai \
+              -H "Authorization: Bearer <access-token>" -H "Content-Type: application/json" \
+              -d '{"klausimo_tekstas":"Kaip vertinate studijų turinį?","a_variantas":"Puikiai","b_variantas":"Gerai","c_variantas":"Patenkinamai","d_variantas":"Prastai"}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuestionWrite' }
+            example:
+              klausimo_tekstas: Kaip vertinate studijų turinį?
+              a_variantas: Puikiai
+              b_variantas: Gerai
+              c_variantas: Patenkinamai
+              d_variantas: Prastai
+      responses:
+        '201':
+          description: Klausimas sukurtas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Question' }
+              example:
+                id: 4
+                apklausa_id: 1
+                klausimo_tekstas: Kaip vertinate studijų turinį?
+                a_variantas: Puikiai
+                b_variantas: Gerai
+                c_variantas: Patenkinamai
+                d_variantas: Prastai
+                _links:
+                  self: /api/apklausos/1/klausimai/4
+                  apklausa: /api/apklausos/1
+                  atsakymai: /api/apklausos/1/klausimai/4/atsakymai
+        '400':
+          description: Neteisingas apklausos ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Kūrėjas nėra apklausos savininkas arba neturi reikiamos rolės
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                role:
+                  value: { error: Neturite teisės atlikti šio veiksmo }
+                ownership:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+        '404':
+          description: Apklausa nerasta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Apklausa nerasta }
+        '422':
+          description: Neteisingas klausimo turinys
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Klausimo tekstas ir visi keturi variantai turi būti netušti tekstai
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/apklausos/{apklausaId}/klausimai/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SurveyId'
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Klausimai]
+      summary: Gauti apklausos klausimą pagal ID
+      description: "Viešas metodas; klausimo ID ieškomas tik nurodytoje apklausoje. Pavyzdys: `GET /api/apklausos/1/klausimai/4`."
+      operationId: getQuestion
+      responses:
+        '200':
+          description: Rastas apklausos klausimas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Question' }
+              example:
+                id: 4
+                apklausa_id: 1
+                klausimo_tekstas: Kaip vertinate studijų turinį?
+                a_variantas: Puikiai
+                b_variantas: Gerai
+                c_variantas: Patenkinamai
+                d_variantas: Prastai
+                _links:
+                  self: /api/apklausos/1/klausimai/4
+                  apklausa: /api/apklausos/1
+                  atsakymai: /api/apklausos/1/klausimai/4/atsakymai
+        '400':
+          description: Neteisingas apklausos arba klausimo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos arba klausimo ID }
+        '404':
+          description: Klausimas nerastas nurodytoje apklausoje
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Klausimas nerastas }
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      tags: [Klausimai]
+      summary: Atnaujinti apklausos klausimą
+      description: |
+        Leidžiama apklausos savininkui-kūrėjui arba administratoriui. Visi
+        klausimo laukai privalomi. Pavyzdys: `PUT /api/apklausos/1/klausimai/4`.
+      operationId: updateQuestion
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X PUT https://tyrimas-api.onrender.com/api/apklausos/1/klausimai/4 \
+              -H "Authorization: Bearer <access-token>" -H "Content-Type: application/json" \
+              -d '{"klausimo_tekstas":"Kaip vertinate studijų turinį šiais metais?","a_variantas":"Puikiai","b_variantas":"Gerai","c_variantas":"Patenkinamai","d_variantas":"Prastai"}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuestionWrite' }
+            example:
+              klausimo_tekstas: Kaip vertinate studijų turinį šiais metais?
+              a_variantas: Puikiai
+              b_variantas: Gerai
+              c_variantas: Patenkinamai
+              d_variantas: Prastai
+      responses:
+        '200':
+          description: Klausimas atnaujintas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Question' }
+              example:
+                id: 4
+                apklausa_id: 1
+                klausimo_tekstas: Kaip vertinate studijų turinį šiais metais?
+                a_variantas: Puikiai
+                b_variantas: Gerai
+                c_variantas: Patenkinamai
+                d_variantas: Prastai
+                _links:
+                  self: /api/apklausos/1/klausimai/4
+                  apklausa: /api/apklausos/1
+                  atsakymai: /api/apklausos/1/klausimai/4/atsakymai
+        '400':
+          description: Neteisingas apklausos arba klausimo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos arba klausimo ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Kūrėjas nėra apklausos savininkas arba neturi reikiamos rolės
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                role:
+                  value: { error: Neturite teisės atlikti šio veiksmo }
+                ownership:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+        '404':
+          description: Klausimas nerastas nurodytoje apklausoje
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Klausimas nerastas }
+        '422':
+          description: Neteisingi klausimo duomenys
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Klausimo tekstas ir visi keturi variantai turi būti netušti tekstai
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [Klausimai]
+      summary: Ištrinti apklausos klausimą
+      description: |
+        Leidžiama apklausos savininkui-kūrėjui arba administratoriui. Susiję
+        atsakymai pašalinami pagal duomenų bazės kaskados taisyklę; HTTP 204
+        atsakymas neturi turinio. Pavyzdys: `DELETE /api/apklausos/1/klausimai/4`.
+      operationId: deleteQuestion
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X DELETE https://tyrimas-api.onrender.com/api/apklausos/1/klausimai/4 \
+              -H "Authorization: Bearer <access-token>"
+      responses:
+        '204':
+          description: Klausimas ištrintas; atsakymo turinio nėra
+        '400':
+          description: Neteisingas apklausos arba klausimo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos arba klausimo ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Kūrėjas nėra apklausos savininkas arba neturi reikiamos rolės
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                role:
+                  value: { error: Neturite teisės atlikti šio veiksmo }
+                ownership:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+        '404':
+          description: Klausimas nerastas nurodytoje apklausoje
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Klausimas nerastas }
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/klausimai/{klausimasId}/atsakymai:
+    parameters:
+      - $ref: '#/components/parameters/QuestionId'
+    get:
+      tags: [Atsakymai]
+      summary: Gauti klausimo atsakymų sąrašą
+      description: |
+        Reikalingas galiojantis prieigos žetonas. Respondentas mato tik savo
+        atsakymus, kūrėjas – tik jam priklausančios apklausos atsakymus,
+        administratorius – visus. Filtras `variantas`: 1=A, 2=B, 3=C, 4=D.
+        Pavyzdys: `GET /api/klausimai/4/atsakymai?page=1&limit=10&variantas=2`
+        su `Authorization: Bearer <access-token>`.
+      operationId: listAnswers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: variantas
+          in: query
+          description: 'Pasirinkto varianto numeris: 1=A, 2=B, 3=C, 4=D'
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 4 }
+          example: 2
+      responses:
+        '200':
+          description: Prieigos teises atitinkantys atsakymai ir puslapiavimo informacija
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnswerPage' }
+              example:
+                page: 1
+                limit: 10
+                total: 1
+                totalPages: 1
+                data:
+                  - id: 8
+                    klausimas_id: 4
+                    pasirinktas_variantas: 2
+                    pateikta: '2026-12-03T15:40:00.000Z'
+                    _links:
+                      self: /api/klausimai/4/atsakymai/8
+                      collection: /api/klausimai/4/atsakymai
+        '400':
+          description: Netinkamas klausimo ID, puslapiavimas arba varianto filtras
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                id:
+                  value: { error: Neteisingas klausimo ID }
+                paging:
+                  value:
+                    error: page turi būti teigiamas sveikasis skaičius, o limit - sveikasis skaičius nuo 1 iki 100
+                variant:
+                  value: { error: variantas turi būti sveikasis skaičius nuo 1 iki 4 }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Naudotojui neleidžiama matyti šių atsakymų
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                ownership:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+        '404':
+          description: Klausimas nerastas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Klausimas nerastas }
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [Atsakymai]
+      summary: Pateikti atsakymą į klausimą
+      description: |
+        Reikalingas galiojantis bet kurios rolės prieigos žetonas. Varianto
+        numeris: 1=A, 2=B, 3=C, 4=D. Atsakymo naudotojas nustatomas pagal
+        žetoną. Pavyzdys: `POST /api/klausimai/4/atsakymai`.
+      operationId: createAnswer
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X POST https://tyrimas-api.onrender.com/api/klausimai/4/atsakymai \
+              -H "Authorization: Bearer <access-token>" -H "Content-Type: application/json" \
+              -d '{"pasirinktas_variantas":2}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnswerWrite' }
+            example:
+              pasirinktas_variantas: 2
+      responses:
+        '201':
+          description: Atsakymas pateiktas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Answer' }
+              example:
+                id: 8
+                klausimas_id: 4
+                pasirinktas_variantas: 2
+                pateikta: '2026-12-03T15:40:00.000Z'
+                _links:
+                  self: /api/klausimai/4/atsakymai/8
+                  collection: /api/klausimai/4/atsakymai
+        '400':
+          description: Neteisingas klausimo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas klausimo ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '404':
+          description: Klausimas nerastas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Klausimas nerastas }
+        '422':
+          description: Netinkamas pasirinktas variantas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Pasirinktas variantas turi būti sveikasis skaičius nuo 1 iki 4
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/klausimai/{klausimasId}/atsakymai/{id}:
+    parameters:
+      - $ref: '#/components/parameters/QuestionId'
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Atsakymai]
+      summary: Gauti vieną atsakymą
+      description: |
+        Reikalingas prieigos žetonas. Respondentas mato tik savo atsakymą;
+        kūrėjas – tik savo apklausos atsakymą; administratorius – bet kurį.
+        Pavyzdys: `GET /api/klausimai/4/atsakymai/8` su
+        `Authorization: Bearer <access-token>`.
+      operationId: getAnswer
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Atsakymas klausimui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Answer' }
+              example:
+                id: 8
+                klausimas_id: 4
+                pasirinktas_variantas: 2
+                pateikta: '2026-12-03T15:40:00.000Z'
+                _links:
+                  self: /api/klausimai/4/atsakymai/8
+                  collection: /api/klausimai/4/atsakymai
+        '400':
+          description: Neteisingas klausimo arba atsakymo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas klausimo arba atsakymo ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Neturima teisių peržiūrėti šio atsakymo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                answer:
+                  value: { error: Atsakymas priklauso kitam naudotojui }
+                survey:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+        '404':
+          description: Atsakymas nerastas nurodytame klausime
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Atsakymas nerastas }
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      tags: [Atsakymai]
+      summary: Pakeisti savo atsakymą
+      description: |
+        Atsakymą gali keisti jo autorius arba administratorius. Reikalingas
+        prieigos žetonas. Pavyzdys: `PUT /api/klausimai/4/atsakymai/8`.
+      operationId: updateAnswer
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X PUT https://tyrimas-api.onrender.com/api/klausimai/4/atsakymai/8 \
+              -H "Authorization: Bearer <access-token>" -H "Content-Type: application/json" \
+              -d '{"pasirinktas_variantas":3}'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnswerWrite' }
+            example:
+              pasirinktas_variantas: 3
+      responses:
+        '200':
+          description: Atsakymas atnaujintas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Answer' }
+              example:
+                id: 8
+                klausimas_id: 4
+                pasirinktas_variantas: 3
+                pateikta: '2026-12-03T15:40:00.000Z'
+                _links:
+                  self: /api/klausimai/4/atsakymai/8
+                  collection: /api/klausimai/4/atsakymai
+        '400':
+          description: Neteisingas klausimo arba atsakymo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas klausimo arba atsakymo ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Atsakymas priklauso kitam naudotojui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Atsakymas priklauso kitam naudotojui }
+        '404':
+          description: Atsakymas nerastas nurodytame klausime
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Atsakymas nerastas }
+        '422':
+          description: Netinkamas pasirinktas variantas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Pasirinktas variantas turi būti sveikasis skaičius nuo 1 iki 4
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [Atsakymai]
+      summary: Ištrinti savo atsakymą
+      description: |
+        Atsakymą gali ištrinti jo autorius arba administratorius. Sėkmės atveju
+        grąžinamas HTTP 204 be turinio. Pavyzdys:
+        `DELETE /api/klausimai/4/atsakymai/8` su prieigos žetonu.
+      operationId: deleteAnswer
+      security:
+        - bearerAuth: []
+      x-codeSamples:
+        - lang: cURL
+          source: |
+            curl -X DELETE https://tyrimas-api.onrender.com/api/klausimai/4/atsakymai/8 \
+              -H "Authorization: Bearer <access-token>"
+      responses:
+        '204':
+          description: Atsakymas ištrintas; atsakymo turinio nėra
+        '400':
+          description: Neteisingas klausimo arba atsakymo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas klausimo arba atsakymo ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Atsakymas priklauso kitam naudotojui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Atsakymas priklauso kitam naudotojui }
+        '404':
+          description: Atsakymas nerastas nurodytame klausime
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Atsakymas nerastas }
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/apklausos/{apklausaId}/klausimai/{klausimasId}/atsakymai:
+    parameters:
+      - $ref: '#/components/parameters/SurveyId'
+      - $ref: '#/components/parameters/QuestionId'
+    get:
+      tags: [Atsakymai]
+      summary: Gauti hierarchinius apklausos, klausimo ir atsakymų duomenis
+      description: |
+        Grąžina nurodytą apklausą, jai priklausantį klausimą ir visus to
+        klausimo atsakymus. Leidžiama tik apklausos savininkui-kūrėjui arba
+        administratoriui; respondentams neleidžiama peržiūrėti visų atsakymų.
+        Užklausoje būtinas prieigos žetonas. Pavyzdys:
+        `GET /api/apklausos/1/klausimai/4/atsakymai`.
+      operationId: getHierarchicalAnswers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Apklausos, klausimo ir atsakymų hierarchinis atvaizdavimas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HierarchicalAnswers' }
+              example:
+                apklausa:
+                  id: 1
+                  pavadinimas: Studijų kokybės apklausa
+                  aprasymas: Studentų nuomonė apie studijų kokybę.
+                  sukurta: '2026-12-03T15:40:00.000Z'
+                  canManage: true
+                  _links:
+                    self: /api/apklausos/1
+                    klausimai: /api/apklausos/1/klausimai
+                klausimas:
+                  id: 4
+                  apklausa_id: 1
+                  klausimo_tekstas: Kaip vertinate studijų turinį?
+                  a_variantas: Puikiai
+                  b_variantas: Gerai
+                  c_variantas: Patenkinamai
+                  d_variantas: Prastai
+                  _links:
+                    self: /api/apklausos/1/klausimai/4
+                    apklausa: /api/apklausos/1
+                    atsakymai: /api/apklausos/1/klausimai/4/atsakymai
+                atsakymai:
+                  - id: 8
+                    klausimas_id: 4
+                    pasirinktas_variantas: 2
+                    pateikta: '2026-12-03T15:40:00.000Z'
+                    _links:
+                      self: /api/klausimai/4/atsakymai/8
+                      collection: /api/klausimai/4/atsakymai
+                _links:
+                  self: /api/apklausos/1/klausimai/4/atsakymai
+                  apklausa: /api/apklausos/1
+                  klausimas: /api/apklausos/1/klausimai/4
+        '400':
+          description: Neteisingas apklausos arba klausimo ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: Neteisingas apklausos arba klausimo ID }
+        '401':
+          $ref: '#/components/responses/AccessTokenError'
+        '403':
+          description: Respondentas arba kitos apklausos kūrėjas negali peržiūrėti visų atsakymų
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                ownership:
+                  value: { error: Apklausa priklauso kitam kūrėjui }
+                role:
+                  value: { error: Neturite teisės atlikti šio veiksmo }
+        '404':
+          description: Apklausa arba klausimas šioje apklausoje nerastas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                survey:
+                  value: { error: Apklausa nerasta }
+                question:
+                  value: { error: Klausimas šioje apklausoje nerastas }
+        '500':
+          $ref: '#/components/responses/ServerError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'Prieigos JWT antraštėje `Authorization: Bearer <access-token>`.'
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Puslapio numeris, skaičiuojamas nuo 1
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+      example: 1
+    Limit:
+      name: limit
+      in: query
+      description: Įrašų skaičius puslapyje (nuo 1 iki 100)
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      example: 10
+    Id:
+      name: id
+      in: path
+      description: Teigiamas resurso ID
+      required: true
+      schema: { type: integer, minimum: 1 }
+      example: 1
+    SurveyId:
+      name: apklausaId
+      in: path
+      description: Teigiamas apklausos ID
+      required: true
+      schema: { type: integer, minimum: 1 }
+      example: 1
+    QuestionId:
+      name: klausimasId
+      in: path
+      description: Teigiamas klausimo ID
+      required: true
+      schema: { type: integer, minimum: 1 }
+      example: 4
+  responses:
+    AccessTokenError:
+      description: Prieigos žetonas trūksta, negalioja arba pasibaigė
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            missing:
+              value: { error: Reikalingas access token }
+            invalid:
+              value: { error: Negaliojantis arba pasibaigęs access token }
+    RateLimitError:
+      description: Viršytas 20 autentifikacijos užklausų per 15 minučių limitas iš šio IP
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: Per daug autentifikacijos užklausų. Bandykite vėliau.
+    ServerError:
+      description: Netikėta serverio arba duomenų bazės klaida
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: Serverio klaida
+    DatabaseConnectionError:
+      description: Nepavyko prisijungti prie duomenų bazės
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: Database connection failed
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Lietuviškas API klaidos pranešimas
+          example: Serverio klaida
+    Role:
+      type: string
+      enum: [respondent, creator, admin]
+    User:
+      type: object
+      required: [id, vardas, email, role]
+      properties:
+        id: { type: integer, example: 21 }
+        vardas: { type: string, example: Austėja Petrauskaitė }
+        email: { type: string, format: email, example: austeja@example.com }
+        role: { $ref: '#/components/schemas/Role' }
+        sukurta: { type: string, format: date-time }
+    UserEnvelope:
+      type: object
+      required: [user]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+    RegisterRequest:
+      type: object
+      required: [vardas, email, password]
+      properties:
+        vardas: { type: string, minLength: 1 }
+        email: { type: string, format: email, maxLength: 320 }
+        password:
+          type: string
+          minLength: 12
+          description: Mažiausiai 12 simbolių, ne daugiau kaip 72 UTF-8 baitai
+          format: password
+        role:
+          type: string
+          enum: [respondent, creator]
+          default: respondent
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+        password: { type: string, format: password }
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          description: Gavimo arba paskutinio atnaujinimo metu išduotas atnaujinimo JWT
+          example: <refresh-token>
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken]
+      properties:
+        accessToken: { type: string, description: Prieigos JWT, example: <access-token> }
+        refreshToken: { type: string, description: Atnaujinimo JWT, example: <refresh-token> }
+    LoginResponse:
+      allOf:
+        - $ref: '#/components/schemas/TokenPair'
+        - type: object
+          required: [user]
+          properties:
+            user:
+              type: object
+              required: [id, vardas, email, role]
+              properties:
+                id: { type: integer }
+                vardas: { type: string }
+                email: { type: string, format: email }
+                role: { $ref: '#/components/schemas/Role' }
+    SurveyWrite:
+      type: object
+      required: [pavadinimas]
+      properties:
+        pavadinimas: { type: string, minLength: 1 }
+        aprasymas:
+          type: string
+          nullable: true
+          description: Aprašymas arba null; atnaujinant nepateiktas laukas paliekamas nepakeistas
+    SurveyLinks:
+      type: object
+      required: [self, klausimai]
+      properties:
+        self: { type: string, example: /api/apklausos/1 }
+        klausimai: { type: string, example: /api/apklausos/1/klausimai }
+    Survey:
+      type: object
+      required: [id, pavadinimas, sukurta, canManage, _links]
+      properties:
+        id: { type: integer }
+        pavadinimas: { type: string }
+        aprasymas: { type: string, nullable: true }
+        sukurta: { type: string, format: date-time }
+        canManage:
+          type: boolean
+          description: Ar dabartinis naudotojas gali tvarkyti apklausą; svečiui visada false
+        _links: { $ref: '#/components/schemas/SurveyLinks' }
+    QuestionWrite:
+      type: object
+      required: [klausimo_tekstas, a_variantas, b_variantas, c_variantas, d_variantas]
+      properties:
+        klausimo_tekstas: { type: string, minLength: 1 }
+        a_variantas: { type: string, minLength: 1 }
+        b_variantas: { type: string, minLength: 1 }
+        c_variantas: { type: string, minLength: 1 }
+        d_variantas: { type: string, minLength: 1 }
+    QuestionLinks:
+      type: object
+      required: [self, apklausa, atsakymai]
+      properties:
+        self: { type: string, example: /api/apklausos/1/klausimai/4 }
+        apklausa: { type: string, example: /api/apklausos/1 }
+        atsakymai: { type: string, example: /api/apklausos/1/klausimai/4/atsakymai }
+    Question:
+      type: object
+      required: [id, apklausa_id, klausimo_tekstas, a_variantas, b_variantas, c_variantas, d_variantas, _links]
+      properties:
+        id: { type: integer }
+        apklausa_id: { type: integer }
+        klausimo_tekstas: { type: string }
+        a_variantas: { type: string }
+        b_variantas: { type: string }
+        c_variantas: { type: string }
+        d_variantas: { type: string }
+        _links: { $ref: '#/components/schemas/QuestionLinks' }
+    AnswerWrite:
+      type: object
+      required: [pasirinktas_variantas]
+      properties:
+        pasirinktas_variantas:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: 1=A, 2=B, 3=C, 4=D
+    AnswerLinks:
+      type: object
+      required: [self, collection]
+      properties:
+        self: { type: string, example: /api/klausimai/4/atsakymai/8 }
+        collection: { type: string, example: /api/klausimai/4/atsakymai }
+    Answer:
+      type: object
+      required: [id, klausimas_id, pasirinktas_variantas, pateikta, _links]
+      properties:
+        id: { type: integer }
+        klausimas_id: { type: integer }
+        pasirinktas_variantas: { type: integer, minimum: 1, maximum: 4 }
+        pateikta: { type: string, format: date-time }
+        _links: { $ref: '#/components/schemas/AnswerLinks' }
+    SurveyPage:
+      type: object
+      required: [page, limit, total, totalPages, data]
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Survey' }
+    QuestionPage:
+      type: object
+      required: [page, limit, total, totalPages, data]
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Question' }
+    AnswerPage:
+      type: object
+      required: [page, limit, total, totalPages, data]
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Answer' }
+    HierarchicalLinks:
+      type: object
+      required: [self, apklausa, klausimas]
+      properties:
+        self: { type: string, example: /api/apklausos/1/klausimai/4/atsakymai }
+        apklausa: { type: string, example: /api/apklausos/1 }
+        klausimas: { type: string, example: /api/apklausos/1/klausimai/4 }
+    HierarchicalAnswers:
+      type: object
+      required: [apklausa, klausimas, atsakymai, _links]
+      properties:
+        apklausa: { $ref: '#/components/schemas/Survey' }
+        klausimas: { $ref: '#/components/schemas/Question' }
+        atsakymai:
+          type: array
+          items: { $ref: '#/components/schemas/Answer' }
+        _links: { $ref: '#/components/schemas/HierarchicalLinks' }

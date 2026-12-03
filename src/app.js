@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 const pool = require('./config/db');
 const apklausaRoutes = require('./routes/apklausaRoutes');
 const klausimasRoutes = require('./routes/klausimasRoutes');
@@ -10,7 +11,6 @@ const initializeDatabase = require('./config/initializeDatabase');
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 const swaggerUi = require('swagger-ui-express');
-const swaggerSpec = require('./swagger');
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
     .split(',')
     .map((origin) => origin.trim())
@@ -33,10 +33,19 @@ app.use(
     '/api/klausimai/:klausimasId/atsakymai',
     atsakymasRoutes
 );
+app.get('/api-spec.yaml', (req, res, next) => {
+    res.sendFile(path.join(__dirname, '..', 'api-spec.yaml'), (error) => {
+        if (error) next(error);
+    });
+});
 app.use(
     '/api-docs',
     swaggerUi.serve,
-    swaggerUi.setup(swaggerSpec)
+    swaggerUi.setup(undefined, {
+        swaggerOptions: {
+            url: '/api-spec.yaml'
+        }
+    })
 );
 app.use('/api/auth', authRoutes);
 app.get('/', (req, res) => {
