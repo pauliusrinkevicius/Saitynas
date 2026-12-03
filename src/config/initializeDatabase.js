@@ -39,6 +39,14 @@ const initializeDatabase = async () => {
             getSeedPassword('DEMO_RESPONDENT_PASSWORD'),
             SALT_ROUNDS
         );
+        const respondent2Hash = await bcrypt.hash(
+            getSeedPassword('DEMO_RESPONDENT_2_PASSWORD'),
+            SALT_ROUNDS
+        );
+        const respondent3Hash = await bcrypt.hash(
+            getSeedPassword('DEMO_RESPONDENT_3_PASSWORD'),
+            SALT_ROUNDS
+        );
         const adminPassword = process.env.ADMIN_PASSWORD;
         const adminHash = adminPassword
             ? await bcrypt.hash(getSeedPassword('ADMIN_PASSWORD'), SALT_ROUNDS)
@@ -47,8 +55,10 @@ const initializeDatabase = async () => {
         await client.query(
             "SELECT set_config('app.demo_creator_hash', $1, false), " +
             "set_config('app.demo_respondent_hash', $2, false), " +
-            "set_config('app.demo_admin_hash', $3, false)",
-            [creatorHash, respondentHash, adminHash]
+            "set_config('app.demo_admin_hash', $3, false), " +
+            "set_config('app.demo_respondent_2_hash', $4, false), " +
+            "set_config('app.demo_respondent_3_hash', $5, false)",
+            [creatorHash, respondentHash, adminHash, respondent2Hash, respondent3Hash]
         );
 
         if (tableCheck.rows[0].has_surveys) {
@@ -61,6 +71,13 @@ const initializeDatabase = async () => {
 
         await client.query(readSql('seed.sql'));
         console.log('Database schema, authentication migration, and demo data are ready.');
+    } catch (error) {
+        try {
+            await client.query('ROLLBACK');
+        } catch (rollbackError) {
+            console.error('Could not roll back database initialization:', rollbackError.message);
+        }
+        throw error;
     } finally {
         if (lockAcquired) {
             try {

@@ -30,6 +30,10 @@ services:
         generateValue: true
       - key: DEMO_RESPONDENT_PASSWORD
         generateValue: true
+      - key: DEMO_RESPONDENT_2_PASSWORD
+        generateValue: true
+      - key: DEMO_RESPONDENT_3_PASSWORD
+        generateValue: true
 
   - type: web
     name: tyrimas-frontend

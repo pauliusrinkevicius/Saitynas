@@ -39,6 +39,18 @@ WHERE current_setting('app.demo_respondent_hash', true) IS NOT NULL
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO naudotojas (vardas, email, slaptazodzio_hash, role)
+SELECT 'Demo respondentas 2', 'respondent2@example.com',
+       current_setting('app.demo_respondent_2_hash', true), 'respondent'
+WHERE current_setting('app.demo_respondent_2_hash', true) IS NOT NULL
+ON CONFLICT (email) DO NOTHING;
+
+INSERT INTO naudotojas (vardas, email, slaptazodzio_hash, role)
+SELECT 'Demo respondentas 3', 'respondent3@example.com',
+       current_setting('app.demo_respondent_3_hash', true), 'respondent'
+WHERE current_setting('app.demo_respondent_3_hash', true) IS NOT NULL
+ON CONFLICT (email) DO NOTHING;
+
+INSERT INTO naudotojas (vardas, email, slaptazodzio_hash, role)
 SELECT 'Demo administratorius', 'admin@example.com',
        current_setting('app.demo_admin_hash', true), 'admin'
 WHERE current_setting('app.demo_admin_hash', true) IS NOT NULL

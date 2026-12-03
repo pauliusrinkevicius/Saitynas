@@ -30,10 +30,12 @@ rewrite to `/index.html`, so refreshing a nested page works.
 Render generates separate JWT access/refresh secrets and demo account
 passwords. To sign in to a demo account, open the backend service's
 **Environment** settings and use the values of `ADMIN_PASSWORD`,
-`DEMO_CREATOR_PASSWORD`, and `DEMO_RESPONDENT_PASSWORD` with
-`admin@example.com`, `creator1@example.com`, and `respondent1@example.com`
-respectively. These values remain in Render and are not stored in Git. The
-admin account is created only when `ADMIN_PASSWORD` is present.
+`DEMO_CREATOR_PASSWORD`, `DEMO_RESPONDENT_PASSWORD`,
+`DEMO_RESPONDENT_2_PASSWORD`, and `DEMO_RESPONDENT_3_PASSWORD` with
+`admin@example.com`, `creator1@example.com`, `respondent1@example.com`,
+`respondent2@example.com`, and `respondent3@example.com` respectively. These
+values remain in Render and are not stored in Git. The admin account is
+created only when `ADMIN_PASSWORD` is present.
 
 The configured CORS origin is
 `https://tyrimas-frontend.onrender.com`, matching the Blueprint's Static Site
@@ -51,6 +53,10 @@ accounts with bcrypt password hashes. Existing accounts keep their existing
 passwords, and existing surveys, questions, and answers are not deleted or
 replaced. The initializer never uses `DROP TABLE` or `TRUNCATE`. It runs as
 part of the application startup, not as a paid-only pre-deploy command.
+The demonstration seed adds ten Lithuanian-language surveys with at least
+five questions each and more than 100 varied answers across three demo
+respondents. It adds missing survey/question/answer records in an existing
+database as well as a fresh one.
 
 ## Check the deployment
 

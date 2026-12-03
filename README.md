@@ -57,7 +57,9 @@ PostgreSQL advisory lock. It does not drop or truncate tables, and seed
 inserts do not overwrite existing user passwords or survey data. For existing
 pre-authentication data, back it up before first startup; the migration
 preserves rows and associates legacy surveys/answers with the demo creator
-and respondent.
+and respondent. The repeatable demo seed fills ten Lithuanian-language
+surveys with at least five questions each and 150 varied responses, including
+when upgrading a database that already contains the earlier demo survey.
 
 ## Configuration and startup
 
@@ -134,8 +136,9 @@ can better limit refresh-token exposure to XSS token theft.
 Registration permits only `respondent` and `creator`; an admin account is
 created only when `ADMIN_PASSWORD` is configured. Demo emails are
 `admin@example.com`, `creator1@example.com`, and
-`respondent1@example.com`. In Render, the corresponding generated password
-environment variables are available in the backend service settings.
+`respondent1@example.com`, `respondent2@example.com`, and
+`respondent3@example.com`. In Render, their generated password environment
+variables are available in the backend service settings.
 
 ## Authorization and ownership
 
